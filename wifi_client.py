@@ -2,6 +2,8 @@ import csv
 import re
 import sys
 
+from wifi_stats import summarize_readings
+
 
 MIN_SIGNAL = -100
 MAX_SIGNAL = 0
@@ -36,13 +38,16 @@ def validate_readings(readings):
 def rank_readings(readings):
     sources = list(enumerate(readings, start=1))
 
-    # max() and min() keep the first match, so the lower source number wins ties.
+    # The first match wins ties, so the lowest source number wins.
     strongest = max(sources, key=lambda source: source[1])
     weakest = min(sources, key=lambda source: source[1])
     return strongest, weakest
 
 
 def process_csv(filename):
+    valid_rows = []
+    missing_counts = [0] * 7
+
     with open(filename, encoding="utf-8-sig", newline="") as file:
         reader = csv.reader(file)
         header = next(reader, None)
@@ -57,6 +62,10 @@ def process_csv(filename):
             line_number = next_line
             next_line = reader.line_num + 1
 
+            for column, value in enumerate(row[:7]):
+                if not value.strip():
+                    missing_counts[column] += 1
+
             try:
                 readings = parse_readings(row)
                 validate_readings(readings)
@@ -64,6 +73,7 @@ def process_csv(filename):
                 print(f"Line {line_number}: {error}")
                 continue
 
+            valid_rows.append(readings)
             (strongest, high), (weakest, low) = rank_readings(readings)
             print(
                 f"Line {line_number}: Strongest Wi-Fi {strongest} ({high}), "
@@ -72,6 +82,20 @@ def process_csv(filename):
 
         if next_line == 2:
             raise ValueError("The CSV has a header but no data rows.")
+
+    print("\nSignal summary")
+    for column, (count, minimum, maximum, mean) in enumerate(
+        summarize_readings(valid_rows)
+    ):
+        if count:
+            stats = f"min={minimum}, max={maximum}, mean={mean:.2f}"
+        else:
+            stats = "min=N/A, max=N/A, mean=N/A"
+
+        print(
+            f"Wi-Fi {column + 1}: count={count}, {stats}, "
+            f"missing={missing_counts[column]}"
+        )
 
 
 def main(arguments):
